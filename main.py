@@ -1,31 +1,51 @@
-from fastapi import FastAPI
-import requests
+from fastapi import FastAPI, HTTPException
+
+from skills import get_skill, list_skills
 
 app = FastAPI()
 
-NEWS_API_KEY = "cf770cba8f414cd4b116fd6da62e75f2"  
-NEWS_API_URL = "https://newsapi.org/v2/everything"
 
 @app.get("/")
 def welcome():
     return {"message": "Welcome to the News Chatbot API!"}
 
+
+@app.get("/skills")
+def get_skills():
+    """List all available skills."""
+    return {"skills": list_skills()}
+
+
+@app.get("/skills/{skill_name}")
+def run_skill(skill_name: str, query: str = None, country: str = "us", limit: int = 5):
+    """
+    Execute a skill by name.
+
+    - **news_search**: requires `query` param
+    - **trending_topics**: optional `country` (default: us) and `limit` (default: 5)
+    """
+    skill = get_skill(skill_name)
+    if skill is None:
+        raise HTTPException(status_code=404, detail=f"Skill '{skill_name}' not found")
+
+    kwargs = {"limit": limit}
+    if skill_name == "news_search":
+        if not query:
+            raise HTTPException(
+                status_code=400, detail="'query' parameter is required for news_search"
+            )
+        kwargs["query"] = query
+    elif skill_name == "trending_topics":
+        kwargs["country"] = country
+
+    return skill.execute(**kwargs)
+
+
 @app.get("/news")
 def get_news(query: str):
     """
     Fetch news articles based on the user's query.
+    Delegates to the news_search skill.
     """
-    params = {
-        "q": query,
-        "apiKey": NEWS_API_KEY,
-        "language": "en",
-        "sortBy": "publishedAt"
-    }
-    response = requests.get(NEWS_API_URL, params=params)
-    data = response.json()
-
-    if "articles" in data:
-        return {"articles": data["articles"][:5]}  # Return the top 5 articles
-
-    return {"error": "Could not fetch news"}
-
+    skill = get_skill("news_search")
+    return skill.execute(query=query)
